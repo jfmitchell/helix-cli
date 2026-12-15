@@ -59,6 +59,10 @@ from the current working directory and derives the AEM organisation from the
 both select `example`. HTTPS and SSH origins are supported; a missing, invalid or
 local-filesystem origin fails before contacting the Admin API.
 
+The Git repository root is discovered from the current directory, so `site-config/`
+can live in a repository subdirectory. Configuration is still read from the
+current directory, not moved to the Git root.
+
 The Git owner must match the AEM organisation; a fork's `origin` targets the fork
 owner, not `upstream`.
 
@@ -105,7 +109,9 @@ site-config/
 
 Users, profiles and sites directories must exist, users must retain at least one
 `admin`, and at least one site must be configured. Each site requires `code.owner`, `code.repo`
-and `content.source`; a non-`sourcebus` source also requires `url`. Referenced
+and `content.source`; a non-`sourcebus` source also requires `url`. Supported source
+types are `sourcebus`, `markup`, `google` and `onedrive`. DA content uses `markup`,
+not `markdown`. Referenced
 profiles must exist. Sites still declare their own code repository in `site.json`;
 it is not automatically replaced by the Git origin.
 
@@ -125,6 +131,7 @@ without contacting the Admin API or deploying anything:
 ```sh
 aem config profile add shared
 aem config user add admin@example.test --roles admin
+aem config user add 'orgid/Content Authors' --roles author
 aem config site add my-site --profile shared
 aem config site add content-site --source-type markup \
   --source-url https://content.example.test
@@ -135,6 +142,9 @@ Omit the name/email or required flags to collect them interactively:
 When all mandatory inputs are supplied, no prompts are shown. Non-terminal runs
 must supply missing inputs explicitly. User roles are required (no automatic admin
 grant); `--roles` accepts space- or comma-separated roles.
+The `email` field in `org/users.json` accepts either an email address or an IMS
+group name in `orgid/group-name` form, including group names containing spaces.
+The same values are supported by `aem config user add`, import and deploy.
 
 Site content defaults to `sourcebus`; supported external source types are `markup`,
 `google` and `onedrive`, each requiring an HTTP(S) `--source-url` without embedded

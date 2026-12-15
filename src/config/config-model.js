@@ -13,6 +13,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import YAML from 'yaml';
 import dotenv from 'dotenv';
+import git from 'isomorphic-git';
 import GitUtils from '../git-utils.js';
 
 export const PROFILE_KEYS = ['description', 'title', 'headers', 'metadata', 'sidekick', 'public'];
@@ -22,6 +23,7 @@ export const SITE_KEYS = [
 export const ROLES = new Set([
   'admin', 'author', 'publish', 'develop', 'basic_author', 'basic_publish', 'config', 'config_admin',
 ]);
+export const SOURCE_TYPES = ['sourcebus', 'markup', 'google', 'onedrive'];
 export const SECRET = /^(auth[-_]?token|token|secret|password|api[-_]?key|client[-_]?secret|access[-_]?token|refresh[-_]?token|authorization|proxy[-_]authorization|credentials|cookie|set[-_]cookie|x[-_]api[-_]key|private[-_]?key)$/i;
 const IDENTIFIER = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/;
 const SITE_FILES = [
@@ -126,6 +128,12 @@ function validateRoles(roles, label) {
   }
 }
 
+export function isUserEmail(value) {
+  return typeof value === 'string'
+    && (/^[^\s@/]+@[^\s@/]+$/.test(value)
+      || /^[^\s/]+\/[^\s/](?:[^/\r\n]*[^\s/])?$/.test(value));
+}
+
 function validateSecrets(value, label) {
   if (!value || typeof value !== 'object') {
     return;
@@ -187,8 +195,8 @@ export function validateModel(model, checkSecrets = true, complete = true) {
   const emails = new Set();
   for (const user of users) {
     requireObject(user, 'org user');
-    if (typeof user.email !== 'string' || !/^[^\s@]+@[^\s@]+$/.test(user.email)) {
-      throw new Error('org user: invalid email');
+    if (!isUserEmail(user.email)) {
+      throw new Error('org user: invalid email or IMS group name (orgid/group-name)');
     }
     const email = user.email.toLowerCase();
     if (emails.has(email)) {
@@ -236,6 +244,9 @@ export function validateModel(model, checkSecrets = true, complete = true) {
     const source = requireObject(doc.content?.source, `site ${name} content.source`);
     if (typeof source.type !== 'string' || !source.type.trim()) {
       throw new Error(`site ${name}: content.source.type is required`);
+    }
+    if (!SOURCE_TYPES.includes(source.type)) {
+      throw new Error(`site ${name}: content.source.type must be one of: ${SOURCE_TYPES.join(', ')}`);
     }
     if (source.type !== 'sourcebus' && (typeof source.url !== 'string' || !source.url)) {
       throw new Error(`site ${name}: content.source.url is required`);
@@ -288,7 +299,8 @@ export function validateModel(model, checkSecrets = true, complete = true) {
 export async function configIdentity(root) {
   let origin;
   try {
-    origin = await GitUtils.getOriginURL(root);
+    const repositoryRoot = await git.findRoot({ fs: { promises: fs }, filepath: root });
+    origin = await GitUtils.getOriginURL(repositoryRoot);
   } catch {
     throw new Error('Cannot determine organisation: invalid Git origin remote');
   }

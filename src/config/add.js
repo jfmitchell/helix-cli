@@ -20,7 +20,10 @@ export default function resource(kind) {
       command: `add [${kind === 'user' ? 'email' : 'name'}]`,
       description: `Create a ${kind} configuration without overwriting existing entries`,
       builder: (args) => {
-        args.positional(kind === 'user' ? 'email' : 'name', { type: 'string' });
+        args.positional(kind === 'user' ? 'email' : 'name', {
+          type: 'string',
+          describe: kind === 'user' ? 'User email or IMS group name (orgid/group-name)' : 'Name',
+        });
         if (kind === 'user') {
           args.option('roles', { describe: 'User roles (space- or comma-separated)', type: 'string', array: true });
         } else {

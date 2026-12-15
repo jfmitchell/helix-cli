@@ -17,9 +17,9 @@ import path from 'node:path';
 import http from 'node:http';
 import sinon from 'sinon';
 import {
-  loadConfig, prepareConfig, configEnvironment, parseYaml,
+  loadConfig, prepareConfig, configEnvironment, isUserEmail, parseYaml, validateModel,
 } from '../../src/config/config-model.js';
-import { planSync, syncConfig } from '../../src/config/config-sync.js';
+import { planSync, syncConfig, validateUsers } from '../../src/config/config-sync.js';
 import AdminApi from '../../src/config/admin-api.js';
 import DeployCommand from '../../src/config/deploy.cmd.js';
 import config from '../../src/config/config.js';
@@ -112,10 +112,35 @@ describe('repository config deployment', () => {
     assert.equal((await loadConfig(root)).org, 'example');
   });
 
+  it('rejects unsupported content source types before deployment', async () => {
+    const siteFile = path.join(root, 'site-config/sites/demo/site.json');
+    const site = JSON.parse(await fs.readFile(siteFile, 'utf8'));
+    site.content.source = { type: 'markdown', url: 'https://content.example.test/' };
+    await fs.writeFile(siteFile, JSON.stringify(site));
+    await assert.rejects(loadConfig(root), /content.source.type.*sourcebus, markup, google, onedrive/);
+    site.content.source.type = 'markup';
+    await fs.writeFile(siteFile, JSON.stringify(site));
+    assert.equal((await loadConfig(root)).sites.demo.doc.content.source.type, 'markup');
+  });
+
+  it('finds the Git origin in parent directories while loading local config', async () => {
+    const nested = path.join(root, 'projects', 'website');
+    await fs.mkdir(nested, { recursive: true });
+    await fs.cp(fixture, nested, { recursive: true });
+    await fs.writeFile(path.join(nested, 'site-config/org/users.json'), JSON.stringify([
+      { email: 'nested@example.test', roles: ['admin'] },
+    ]));
+    const nestedModel = await loadConfig(nested);
+    assert.equal(nestedModel.org, 'example');
+    assert.deepEqual(nestedModel.users, [
+      { email: 'nested@example.test', roles: ['admin'] },
+    ]);
+  });
+
   it('rejects missing, invalid and local origins before network access', async () => {
     await run('git', ['remote', 'remove', 'origin'], { cwd: root });
     await assert.rejects(new DeployCommand(log).withDirectory(root).run(), /Git origin remote/);
-    await assert.rejects(loadConfig(fixture), /Git origin remote/);
+    await assert.rejects(loadConfig(path.dirname(root)), /Git origin remote/);
     await run('git', ['remote', 'add', 'origin', 'invalid'], { cwd: root });
     for (const origin of ['invalid', '/tmp/website', 'file:///tmp/website']) {
       // eslint-disable-next-line no-await-in-loop
@@ -146,6 +171,45 @@ describe('repository config deployment', () => {
       headers: model.profiles.shared.doc.headers,
     });
     assert.deepEqual(await planSync(api, model), []);
+  });
+
+  it('loads, deploys, updates and retains IMS groups when pruning', async () => {
+    const group = { email: 'orgid@AdobeOrg/Content Authors', roles: ['author'] };
+    model.users.push(group);
+    await fs.writeFile(path.join(root, 'site-config/org/users.json'), JSON.stringify(model.users));
+    model = prepareConfig(await loadConfig(root), {});
+    await seed(api, model);
+    assert.deepEqual(await planSync(api, model, { prune: true }), []);
+    model.users[2].roles = ['publish'];
+    await syncConfig(api, model, { prune: true, log });
+    assert.deepEqual(api.users[2], { id: 'u3', ...group, roles: ['publish'] });
+    assert.deepEqual(await planSync(api, model, { prune: true }), []);
+    model.users.pop();
+    await syncConfig(api, model, { prune: true, log });
+    assert.equal(api.users.length, 2);
+  });
+
+  it('validates email and IMS group identifiers consistently in local and remote users', () => {
+    for (const email of ['user@example.test', 'orgid/group-name', 'orgid@AdobeOrg/Content Authors']) {
+      assert.equal(isUserEmail(email), true);
+    }
+    for (const email of [
+      undefined, null, 123, '', 'invalid', 'user@', 'user name@example.test',
+      '/group', 'orgid/', 'orgid/ ', 'orgid/ group', 'orgid/group ',
+      'orgid/group/extra', 'org id/group', 'orgid/group\nname',
+    ]) {
+      assert.equal(isUserEmail(email), false);
+      const users = [{ email, roles: ['admin'] }];
+      const invalidModel = { ...model, users };
+      assert.throws(() => validateModel(invalidModel), /invalid email or IMS group name/);
+      assert.throws(() => validateUsers(users, false), /invalid user/);
+    }
+    const users = [
+      { email: 'orgid/Content Authors', roles: ['admin'] },
+      { email: 'ORGID/content authors', roles: ['author'] },
+    ];
+    assert.throws(() => validateModel({ ...model, users }), /duplicate email/);
+    assert.throws(() => validateUsers(users, false), /duplicate email/);
   });
 
   it('preserves unmanaged fields, contentBusId and access while updating site documents', async () => {

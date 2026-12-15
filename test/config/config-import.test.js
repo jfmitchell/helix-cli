@@ -104,6 +104,18 @@ describe('deployed organisation config import', function suite() {
     assert.deepEqual(writes(api), []);
   });
 
+  it('imports IMS groups in the email field and round-trips without changes', async () => {
+    api.users[0].email = 'orgid@AdobeOrg/Config Administrators';
+    await command().run();
+    const model = prepareConfig(await loadConfig(root), {});
+    assert.equal(
+      model.users.find((user) => user.roles.includes('admin')).email,
+      'orgid@AdobeOrg/Config Administrators',
+    );
+    assert.deepEqual(await planSync(api, model, { prune: true }), []);
+    assert.deepEqual(writes(api), []);
+  });
+
   it('sanitizes document, header, URL and YAML secrets and round-trips with supplied variables', async () => {
     const demo = api.store.get(`${prefix}/sites/demo.json`);
     demo.cdn.prod.authToken = 'synthetic-cdn-secret';

@@ -11,14 +11,14 @@
  */
 import { AbstractCommand } from '../abstract.cmd.js';
 import {
-  configIdentity, identifier, loadConfig, ROLES, validateModel,
+  configIdentity, identifier, isUserEmail, loadConfig, ROLES, SOURCE_TYPES, validateModel,
 } from './config-model.js';
 import ConfigPrompts from './config-prompts.js';
 import { readTree, installTree, json } from './config-files.js';
 
 function email(value) {
-  if (typeof value !== 'string' || !/^[^\s@]+@[^\s@]+$/.test(value)) {
-    throw new Error('A valid user email is required');
+  if (!isUserEmail(value)) {
+    throw new Error('A valid user email or IMS group name (orgid/group-name) is required');
   }
   return value;
 }
@@ -63,7 +63,7 @@ export default class AddCommand extends AbstractCommand {
     const model = await loadConfig(this.directory, { allowIncomplete: true });
     const options = this.options || {};
     const type = options.sourceType ?? 'sourcebus';
-    if (this.kind === 'site' && !['sourcebus', 'markup', 'google', 'onedrive'].includes(type)) {
+    if (this.kind === 'site' && !SOURCE_TYPES.includes(type)) {
       throw new Error('Unknown content --source-type');
     }
     const missing = [];
@@ -84,7 +84,7 @@ export default class AddCommand extends AbstractCommand {
     let name;
     if (this.kind === 'user') {
       name = options.email === undefined
-        ? await this.prompts.ask('User email', email) : email(options.email);
+        ? await this.prompts.ask('User email or IMS group name (orgid/group-name)', email) : email(options.email);
       const userRoles = options.roles === undefined
         ? await this.prompts.ask(`Roles (${[...ROLES].join(', ')})`, roles) : roles(options.roles);
       if (model.users.some((user) => user.email.toLowerCase() === name.toLowerCase())) {

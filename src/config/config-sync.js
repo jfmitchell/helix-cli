@@ -10,7 +10,7 @@
  * governing permissions and limitations under the License.
  */
 import {
-  SITE_KEYS, PROFILE_KEYS, object, identifier, parseYaml,
+  SITE_KEYS, PROFILE_KEYS, object, identifier, isUserEmail, parseYaml,
 } from './config-model.js';
 
 function canonical(value) {
@@ -77,7 +77,7 @@ export function validateUsers(data, prune) {
   const emails = new Set();
   const ids = new Set();
   for (const user of users) {
-    if (!object(user) || typeof user.email !== 'string' || !/^[^\s@]+@[^\s@]+$/.test(user.email)
+    if (!object(user) || !isUserEmail(user.email)
       || !Array.isArray(user.roles) || user.roles.some((role) => typeof role !== 'string')) {
       throw new Error('Admin API users: invalid user');
     }

@@ -79,6 +79,17 @@ describe('repository config authoring', function suite() {
     await assert.rejects(loadConfig(root), /nonempty array/);
   });
 
+  it('adds IMS groups in the email field and rejects case-insensitive duplicates', async () => {
+    const group = { email: 'orgid@AdobeOrg/Content Authors', roles: ['author'] };
+    await add('user', group).run();
+    assert.deepEqual((await loadConfig(root, { allowIncomplete: true })).users, [group]);
+    const before = await readTree(root);
+    await assert.rejects(add('user', {
+      ...group, email: group.email.toUpperCase(),
+    }).run(), /already exists/);
+    assert.equal((await readTree(root)).version, before.version);
+  });
+
   it('preserves existing file bytes, users and permissions', async () => {
     await fs.cp(fixture, root, { recursive: true });
     await fs.chmod(path.join(root, 'site-config/org'), 0o700);
