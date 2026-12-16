@@ -18,7 +18,7 @@ import { readTree, installTree, json } from './config-files.js';
 
 function email(value) {
   if (!isUserEmail(value)) {
-    throw new Error('A valid user email or IMS group name (orgid/group-name) is required');
+    throw new Error('A valid user email, IMS group name (orgid/group-name), or org ID is required');
   }
   return value;
 }
@@ -84,7 +84,7 @@ export default class AddCommand extends AbstractCommand {
     let name;
     if (this.kind === 'user') {
       name = options.email === undefined
-        ? await this.prompts.ask('User email or IMS group name (orgid/group-name)', email) : email(options.email);
+        ? await this.prompts.ask('User email, IMS group name (orgid/group-name), or org ID', email) : email(options.email);
       const userRoles = options.roles === undefined
         ? await this.prompts.ask(`Roles (${[...ROLES].join(', ')})`, roles) : roles(options.roles);
       if (model.users.some((user) => user.email.toLowerCase() === name.toLowerCase())) {

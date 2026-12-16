@@ -90,6 +90,14 @@ describe('repository config authoring', function suite() {
     assert.equal((await readTree(root)).version, before.version);
   });
 
+  it('adds standalone org IDs and rejects case-insensitive duplicates', async () => {
+    await add('user', { email: 'orgid', roles: ['admin'] }).run();
+    assert.deepEqual((await loadConfig(root, { allowIncomplete: true })).users, [
+      { email: 'orgid', roles: ['admin'] },
+    ]);
+    await assert.rejects(add('user', { email: 'ORGID', roles: ['author'] }).run(), /already exists/);
+  });
+
   it('preserves existing file bytes, users and permissions', async () => {
     await fs.cp(fixture, root, { recursive: true });
     await fs.chmod(path.join(root, 'site-config/org'), 0o700);
@@ -131,7 +139,7 @@ describe('repository config authoring', function suite() {
     ['credentials in URL', 'site', { name: 'demo', sourceType: 'markup', sourceUrl: 'https://user:password@example.test' }, /embedded credentials/],
     ['invalid roles', 'user', { email: 'a@example.test', roles: ['invalid'] }, /Roles/],
     ['empty roles', 'user', { email: 'a@example.test', roles: [] }, /Roles/],
-    ['invalid email', 'user', { email: 'invalid', roles: ['author'] }, /valid user email/],
+    ['invalid email', 'user', { email: 'invalid value', roles: ['author'] }, /valid user email/],
     ['bad title', 'profile', { name: 'shared', title: 123 }, /expected a string/],
   ].forEach(([label, kind, options, error]) => {
     it(`rejects ${label} before creating any files`, async () => {

@@ -130,7 +130,7 @@ function validateRoles(roles, label) {
 
 export function isUserEmail(value) {
   return typeof value === 'string'
-    && (/^[^\s@/]+@[^\s@/]+$/.test(value)
+    && (IDENTIFIER.test(value) || /^[^\s@/]+@[^\s@/]+$/.test(value)
       || /^[^\s/]+\/[^\s/](?:[^/\r\n]*[^\s/])?$/.test(value));
 }
 
@@ -196,7 +196,7 @@ export function validateModel(model, checkSecrets = true, complete = true) {
   for (const user of users) {
     requireObject(user, 'org user');
     if (!isUserEmail(user.email)) {
-      throw new Error('org user: invalid email or IMS group name (orgid/group-name)');
+      throw new Error('org user: invalid email or IMS group name or org ID (orgid or orgid/group-name)');
     }
     const email = user.email.toLowerCase();
     if (emails.has(email)) {

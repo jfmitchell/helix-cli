@@ -190,11 +190,18 @@ describe('repository config deployment', () => {
   });
 
   it('validates email and IMS group identifiers consistently in local and remote users', () => {
-    for (const email of ['user@example.test', 'orgid/group-name', 'orgid@AdobeOrg/Content Authors']) {
+    for (const email of [
+      'user@example.test', 'orgid/group-name', 'orgid@AdobeOrg/Content Authors',
+      'orgid', '123ABC', 'org-id_123', 'orgid@AdobeOrg',
+    ]) {
       assert.equal(isUserEmail(email), true);
+      const users = [{ email, roles: ['admin'] }];
+      validateModel({ ...model, users });
+      assert.deepEqual(validateUsers(users, false), users);
     }
     for (const email of [
-      undefined, null, 123, '', 'invalid', 'user@', 'user name@example.test',
+      undefined, null, 123, '', 'invalid value', 'user@', 'user name@example.test',
+      ' orgid', 'orgid ', '-orgid', '_orgid',
       '/group', 'orgid/', 'orgid/ ', 'orgid/ group', 'orgid/group ',
       'orgid/group/extra', 'org id/group', 'orgid/group\nname',
     ]) {
@@ -210,6 +217,13 @@ describe('repository config deployment', () => {
     ];
     assert.throws(() => validateModel({ ...model, users }), /duplicate email/);
     assert.throws(() => validateUsers(users, false), /duplicate email/);
+  });
+
+  it('deploys standalone org IDs and retains them when pruning', async () => {
+    model.users.push({ email: 'orgid', roles: ['author'] });
+    await seed(api, prepareConfig(model, {}));
+    assert.equal(api.users[2].email, 'orgid');
+    assert.deepEqual(await planSync(api, model, { prune: true }), []);
   });
 
   it('preserves unmanaged fields, contentBusId and access while updating site documents', async () => {

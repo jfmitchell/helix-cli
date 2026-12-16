@@ -22,7 +22,7 @@ export default function resource(kind) {
       builder: (args) => {
         args.positional(kind === 'user' ? 'email' : 'name', {
           type: 'string',
-          describe: kind === 'user' ? 'User email or IMS group name (orgid/group-name)' : 'Name',
+          describe: kind === 'user' ? 'User email, IMS group name (orgid/group-name), or org ID' : 'Name',
         });
         if (kind === 'user') {
           args.option('roles', { describe: 'User roles (space- or comma-separated)', type: 'string', array: true });

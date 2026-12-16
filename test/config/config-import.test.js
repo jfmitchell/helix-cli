@@ -106,12 +106,16 @@ describe('deployed organisation config import', function suite() {
 
   it('imports IMS groups in the email field and round-trips without changes', async () => {
     api.users[0].email = 'orgid@AdobeOrg/Config Administrators';
+    api.users.push({ id: 'org-user', email: 'orgid', roles: ['author'] });
     await command().run();
     const model = prepareConfig(await loadConfig(root), {});
     assert.equal(
       model.users.find((user) => user.roles.includes('admin')).email,
       'orgid@AdobeOrg/Config Administrators',
     );
+    assert.deepEqual(model.users.find((user) => user.email === 'orgid'), {
+      email: 'orgid', roles: ['author'],
+    });
     assert.deepEqual(await planSync(api, model, { prune: true }), []);
     assert.deepEqual(writes(api), []);
   });
@@ -228,7 +232,7 @@ describe('deployed organisation config import', function suite() {
   [
     ['paginated sites', 'sites', { sites: ['demo'], next: 'next' }],
     ['incomplete profiles', 'profiles', { profiles: ['shared'], total: 2 }],
-    ['malformed users', 'users', { users: [{ email: 'invalid', roles: ['admin'] }] }],
+    ['malformed users', 'users', { users: [{ email: 'invalid value', roles: ['admin'] }] }],
     ['duplicate sites', 'sites', { sites: ['demo', 'demo'] }],
     ['duplicate users', 'users', {
       users: [
