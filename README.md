@@ -143,6 +143,7 @@ Omit the name/email or required flags to collect them interactively:
 When all mandatory inputs are supplied, no prompts are shown. Non-terminal runs
 must supply missing inputs explicitly. User roles are required (no automatic admin
 grant); `--roles` accepts space- or comma-separated roles.
+The `view` role is supported for organisation users and site access role mappings.
 The `email` field in `org/users.json` accepts either an email address or an IMS
 group name in `orgid/group-name` form, including group names containing spaces,
 or a standalone org ID (`orgid`). Standalone IDs contain letters, digits, hyphens

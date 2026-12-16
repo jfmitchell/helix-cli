@@ -98,6 +98,13 @@ describe('repository config authoring', function suite() {
     await assert.rejects(add('user', { email: 'ORGID', roles: ['author'] }).run(), /already exists/);
   });
 
+  it('adds users with the view role', async () => {
+    await add('user', { email: 'orgid', roles: ['view'] }).run();
+    assert.deepEqual((await loadConfig(root, { allowIncomplete: true })).users, [
+      { email: 'orgid', roles: ['view'] },
+    ]);
+  });
+
   it('preserves existing file bytes, users and permissions', async () => {
     await fs.cp(fixture, root, { recursive: true });
     await fs.chmod(path.join(root, 'site-config/org'), 0o700);

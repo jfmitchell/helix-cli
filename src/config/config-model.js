@@ -21,7 +21,7 @@ export const SITE_KEYS = [
   ...PROFILE_KEYS, 'code', 'content', 'cdn', 'access', 'robots', 'folders', 'extends',
 ];
 export const ROLES = new Set([
-  'admin', 'author', 'publish', 'develop', 'basic_author', 'basic_publish', 'config', 'config_admin',
+  'admin', 'author', 'publish', 'develop', 'view', 'basic_author', 'basic_publish', 'config', 'config_admin',
 ]);
 export const SOURCE_TYPES = ['sourcebus', 'markup', 'google', 'onedrive'];
 export const SECRET = /^(auth[-_]?token|token|secret|password|api[-_]?key|client[-_]?secret|access[-_]?token|refresh[-_]?token|authorization|proxy[-_]authorization|credentials|cookie|set[-_]cookie|x[-_]api[-_]key|private[-_]?key)$/i;

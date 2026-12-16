@@ -106,7 +106,7 @@ describe('deployed organisation config import', function suite() {
 
   it('imports IMS groups in the email field and round-trips without changes', async () => {
     api.users[0].email = 'orgid@AdobeOrg/Config Administrators';
-    api.users.push({ id: 'org-user', email: 'orgid', roles: ['author'] });
+    api.users.push({ id: 'org-user', email: 'orgid', roles: ['view'] });
     await command().run();
     const model = prepareConfig(await loadConfig(root), {});
     assert.equal(
@@ -114,7 +114,7 @@ describe('deployed organisation config import', function suite() {
       'orgid@AdobeOrg/Config Administrators',
     );
     assert.deepEqual(model.users.find((user) => user.email === 'orgid'), {
-      email: 'orgid', roles: ['author'],
+      email: 'orgid', roles: ['view'],
     });
     assert.deepEqual(await planSync(api, model, { prune: true }), []);
     assert.deepEqual(writes(api), []);

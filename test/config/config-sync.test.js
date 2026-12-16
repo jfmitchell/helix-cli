@@ -226,6 +226,16 @@ describe('repository config deployment', () => {
     assert.deepEqual(await planSync(api, model, { prune: true }), []);
   });
 
+  it('accepts and deploys view roles for organisation users and site access', async () => {
+    model.users.push({ email: 'orgid', roles: ['view'] });
+    model.sites.demo.doc.access.admin.role.view = ['orgid'];
+    const prepared = prepareConfig(model, {});
+    await seed(api, prepared);
+    assert.deepEqual(api.users[2].roles, ['view']);
+    assert.deepEqual(api.store.get(`${prefix}/sites/demo.json`).access.admin.role.view, ['orgid']);
+    assert.deepEqual(await planSync(api, prepared), []);
+  });
+
   it('preserves unmanaged fields, contentBusId and access while updating site documents', async () => {
     await seed(api, model);
     const live = api.store.get(`${prefix}/sites/demo.json`);
