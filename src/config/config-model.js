@@ -259,7 +259,8 @@ export function validateModel(model, checkSecrets = true, complete = true) {
       const roles = doc.access.admin?.role;
       if (roles !== undefined) {
         requireObject(roles, `site ${name} admin roles`);
-        if (!Array.isArray(roles.admin) || !roles.admin.length) {
+        if ((!Array.isArray(roles.admin) || !roles.admin.length)
+          && !users.some((user) => user.roles.includes('admin'))) {
           throw new Error(`site ${name}: access removes every admin`);
         }
         for (const [role, members] of Object.entries(roles)) {

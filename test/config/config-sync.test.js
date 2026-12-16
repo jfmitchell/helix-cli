@@ -358,6 +358,37 @@ describe('repository config deployment', () => {
     ]);
   });
 
+  [
+    ['empty', { admin: [], view: ['orgid'] }],
+    ['omitted', { view: ['orgid'] }],
+  ].forEach(([label, roles]) => {
+    it(`allows ${label} site admins when an organisation admin remains`, async () => {
+      await seed(api, model);
+      const access = { admin: { role: roles } };
+      await fs.writeFile(
+        path.join(root, 'site-config/sites/demo/access.json'),
+        JSON.stringify(access),
+      );
+      const prepared = prepareConfig(await loadConfig(root), {});
+      await syncConfig(api, prepared, { log });
+      assert.deepEqual(api.store.get(`${prefix}/sites/demo.json`).access, access);
+      assert.deepEqual(await planSync(api, prepared), []);
+      sinon.assert.notCalled(log.warn);
+
+      prepared.users = prepared.users.filter((user) => !user.roles.includes('admin'));
+      assert.throws(() => validateModel(prepared), /at least one admin must remain/);
+      assert.throws(() => validateModel(prepared, true, false), /access removes every admin/);
+    });
+  });
+
+  it('still rejects malformed site admin mappings when an organisation admin remains', () => {
+    for (const admin of ['admin@example.test', null, [null]]) {
+      const invalidModel = structuredClone(model);
+      invalidModel.sites.demo.doc.access.admin.role.admin = admin;
+      assert.throws(() => prepareConfig(invalidModel, {}), /invalid admin role mapping/);
+    }
+  });
+
   it('updates access only after all site and YAML changes succeed', async () => {
     await seed(api, model);
     api.store.get(`${prefix}/sites/demo.json`).access = { admin: { role: { admin: ['old'] } } };

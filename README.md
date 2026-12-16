@@ -114,6 +114,8 @@ types are `sourcebus`, `markup`, `google` and `onedrive`. DA content uses `marku
 not `markdown`. Referenced
 profiles must exist. Sites still declare their own code repository in `site.json`;
 it is not automatically replaced by the Git origin.
+Site access may omit or empty its `admin` role mapping when an organisation-level
+admin remains in `org/users.json`.
 
 Deploy preserves unmanaged live fields (including API keys, secrets and generated
 content bus IDs), while reconciling repository-managed fields. Removing a managed
