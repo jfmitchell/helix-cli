@@ -69,14 +69,21 @@ owner, not `upstream`.
 ```sh
 aem config deploy --dry-run                # preview changes; no writes
 aem config deploy                          # create/update configured resources
-aem config deploy --prune --dry-run         # preview removals too
-aem config deploy --prune                   # apply changes and remove extra resources
+aem config deploy --prune-users --dry-run   # preview removing extra users only
+aem config deploy --prune-users             # remove extra users; retain other sites/profiles
+aem config deploy --prune-sites             # remove extra sites only
+aem config deploy --prune-profiles          # remove extra profiles only
 ```
 
-**Nothing is deleted by default. `--prune` deletes live users, sites and profiles
+**Nothing is deleted by default. `--prune-users`, `--prune-sites` and
+`--prune-profiles` independently delete live resources of their respective type
 absent from the repository across the entire configured organisation**, including
-resources created manually. Use it only with a complete configuration inventory,
-and review `--prune --dry-run` first. Pruning runs after successful reconciliation;
+resources created manually or by other repositories. Flags can be combined; use
+each only with a complete inventory of that resource type and review with
+`--dry-run` first. The former `--prune` flag is no longer supported.
+For repositories managing different sites, leave `--prune-sites` off. Likewise,
+leave `--prune-profiles` off when other repositories own or reference profiles.
+Pruning runs after successful reconciliation;
 failed validation, incomplete live inventories or failed updates stop the run.
 Operations are not transactional: an API failure can leave earlier changes applied.
 
@@ -93,8 +100,8 @@ The expected layout is:
 
 ```text
 site-config/
-  org/users.json                        # array of { email, roles }; retain an admin
-  profiles/<name>/
+  org/users.json                        # optional array of { email, roles }; retain an admin
+  profiles/<name>/                      # optional organisation profiles
     profile.json                        # shared headers, metadata, sidekick, public, etc.
     content/query.yaml                  # optional; applied to each extending site
   sites/<name>/
@@ -107,20 +114,27 @@ site-config/
     content/sitemap.yaml                # optional sitemap definition
 ```
 
-Users, profiles and sites directories must exist, users must retain at least one
-`admin`, and at least one site must be configured. Each site requires `code.owner`, `code.repo`
+At least one site must be configured. `org/users.json` and `profiles/` may be
+omitted in site-only repositories: live users and profiles are then left untouched.
+The CLI checks for a live organisation admin and any referenced live profiles before
+writing. Pruning users or profiles requires the corresponding local inventory;
+an omitted inventory is never treated as an empty one.
+If `org/users.json` is present, it must retain at least one `admin`.
+Each site requires `code.owner`, `code.repo`
 and `content.source`; a non-`sourcebus` source also requires `url`. Supported source
 types are `sourcebus`, `markup`, `google` and `onedrive`. DA content uses `markup`,
-not `markdown`. Referenced
-profiles must exist. Sites still declare their own code repository in `site.json`;
+not `markdown`. Referenced profiles must exist locally when `profiles/` is present,
+or in the Admin API when that directory is omitted. A site-only repo does not copy
+or rewrite shared profile query definitions; its own `content/query.yaml` still applies.
+Sites still declare their own code repository in `site.json`;
 it is not automatically replaced by the Git origin.
 Site access may omit or empty its `admin` role mapping when an organisation-level
-admin remains in `org/users.json`.
+admin remains in `org/users.json`, or in the live organisation when that file is omitted.
 
 Deploy preserves unmanaged live fields (including API keys, secrets and generated
 content bus IDs), while reconciling repository-managed fields. Removing a managed
 field from a document removes that field from its live configuration, even without
-`--prune`; omitting site access resets it to inherited organisation access. Optional
+any pruning flags; omitting site access resets it to inherited organisation access. Optional
 query/sitemap endpoints are not deleted when their files are removed.
 The command updates query and sitemap **definitions only**: it does not re-index,
 generate sitemaps, purge caches, sync code/content, or change existing CI workflows.
@@ -155,11 +169,13 @@ The same values are supported by `aem config user add`, import and deploy.
 Site content defaults to `sourcebus`; supported external source types are `markup`,
 `google` and `onedrive`, each requiring an HTTP(S) `--source-url` without embedded
 credentials. Site code owner/repo default to Git `origin`. Sites and profiles accept
-`--title`, defaulting to their name; `--profile` must reference an existing profile.
+`--title`, defaulting to their name; `--profile` must reference an existing local
+profile when `profiles/` is present, or a live profile checked at deployment otherwise.
 
-Creation bootstraps missing `org/`, `profiles/`, `sites/` and `org/users.json`.
+Creation makes only the directories and files needed for the requested resource;
+adding a site does not create organisation users or profiles.
 An incomplete tree is allowed while authoring, but deploy still requires a site and
-an organisation admin. Existing sites/profiles and case-insensitive duplicate users
+an organisation admin (local or live). Existing sites/profiles and case-insensitive duplicate users
 are rejected, never overwritten. Existing file contents are preserved, and malformed
 config, symlinks, cancellation and detected concurrent edits abort the operation.
 

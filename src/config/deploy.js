@@ -26,8 +26,21 @@ export default function deploy() {
         type: 'boolean',
         default: false,
       })
-      .option('prune', {
-        describe: 'Delete ALL organisation users, sites and profiles absent from the repo',
+      .option('prune-users', {
+        alias: 'pruneUsers',
+        describe: 'Delete organisation users absent from the repo',
+        type: 'boolean',
+        default: false,
+      })
+      .option('prune-sites', {
+        alias: 'pruneSites',
+        describe: 'Delete organisation sites absent from the repo',
+        type: 'boolean',
+        default: false,
+      })
+      .option('prune-profiles', {
+        alias: 'pruneProfiles',
+        describe: 'Delete organisation profiles absent from the repo',
         type: 'boolean',
         default: false,
       })
@@ -40,7 +53,9 @@ export default function deploy() {
       await executor
         .withDirectory(process.cwd())
         .withDryRun(argv.dryRun)
-        .withPrune(argv.prune)
+        .withPruneUsers(argv.pruneUsers)
+        .withPruneSites(argv.pruneSites)
+        .withPruneProfiles(argv.pruneProfiles)
         .run();
     },
   };

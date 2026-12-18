@@ -121,20 +121,33 @@ async function yamlChange(api, resource, desired, exists, changes, label) {
  * Build the entire reconciliation before any writes. Pruning never runs on an
  * incomplete inventory or after a failed create/update.
  */
-export async function planSync(api, model, { prune = false } = {}) {
+export async function planSync(api, model, {
+  pruneUsers = false, pruneSites = false, pruneProfiles = false,
+} = {}) {
   const prefix = `/config/${model.org}`;
   const changes = [];
   const accessChanges = [];
-  const liveUsers = validateUsers((await api.get(`${prefix}/users.json`)).data, prune);
+  if (pruneUsers && model.users === null) {
+    throw new Error('--prune-users requires site-config/org/users.json');
+  }
+  if (pruneProfiles && model.profiles === null) {
+    throw new Error('--prune-profiles requires site-config/profiles/');
+  }
+  const liveUsers = validateUsers((await api.get(`${prefix}/users.json`)).data, pruneUsers);
+  if (model.users === null && !liveUsers.some((user) => user.roles.includes('admin'))) {
+    throw new Error('org users: at least one live admin must remain when org/users.json is omitted');
+  }
   let liveSites = [];
   let liveProfiles = [];
-  if (prune) {
+  if (pruneSites) {
     liveSites = await resourceNames(api, prefix, 'sites');
+  }
+  if (pruneProfiles) {
     liveProfiles = await resourceNames(api, prefix, 'profiles');
   }
 
   // Establish desired admins before demoting existing users.
-  const orderedUsers = [...model.users].sort((a, b) => (
+  const orderedUsers = [...(model.users || [])].sort((a, b) => (
     Number(b.roles.includes('admin')) - Number(a.roles.includes('admin'))
   ));
   for (const user of orderedUsers) {
@@ -148,7 +161,7 @@ export async function planSync(api, model, { prune = false } = {}) {
       });
     }
   }
-  for (const [name, profile] of Object.entries(model.profiles)) {
+  for (const [name, profile] of Object.entries(model.profiles || {})) {
     const resource = `${prefix}/profiles/${name}.json`;
     // eslint-disable-next-line no-await-in-loop
     const live = await document(api, resource);
@@ -160,6 +173,14 @@ export async function planSync(api, model, { prune = false } = {}) {
         body: desired,
         label: `profile ${name}: ${live ? 'update' : 'create'}`,
       });
+    }
+  }
+  if (model.profiles === null) {
+    const profiles = new Set(Object.values(model.sites)
+      .map((site) => site.doc.extends?.profile).filter(Boolean));
+    for (const name of profiles) {
+      // eslint-disable-next-line no-await-in-loop
+      await document(api, `${prefix}/profiles/${name}.json`, false);
     }
   }
   for (const [name, site] of Object.entries(model.sites)) {
@@ -185,7 +206,7 @@ export async function planSync(api, model, { prune = false } = {}) {
         label: `site ${name}: ${live ? 'update' : 'create'}`,
       });
     }
-    const profile = model.profiles[doc.extends?.profile];
+    const profile = model.profiles?.[doc.extends?.profile];
     // eslint-disable-next-line no-await-in-loop
     await yamlChange(
       api,
@@ -215,18 +236,18 @@ export async function planSync(api, model, { prune = false } = {}) {
   }
   changes.push(...accessChanges);
 
-  if (prune) {
-    for (const [key, names, desired] of [
-      ['sites', liveSites, model.sites], ['profiles', liveProfiles, model.profiles],
-    ]) {
-      for (const name of names.filter((live) => !Object.hasOwn(desired, live))) {
-        changes.push({
-          method: 'DELETE',
-          resource: `${prefix}/${key}/${name}.json`,
-          label: `${key.slice(0, -1)} ${name}: delete (--prune)`,
-        });
-      }
+  for (const [key, names, desired] of [
+    ['sites', liveSites, model.sites], ['profiles', liveProfiles, model.profiles],
+  ]) {
+    for (const name of names.filter((live) => !Object.hasOwn(desired, live))) {
+      changes.push({
+        method: 'DELETE',
+        resource: `${prefix}/${key}/${name}.json`,
+        label: `${key.slice(0, -1)} ${name}: delete (--prune-${key})`,
+      });
     }
+  }
+  if (pruneUsers) {
     for (const user of liveUsers) {
       const retained = model.users.some((desired) => (
         desired.email.toLowerCase() === user.email.toLowerCase()
@@ -235,7 +256,7 @@ export async function planSync(api, model, { prune = false } = {}) {
         changes.push({
           method: 'DELETE',
           resource: `${prefix}/users/${user.id}.json`,
-          label: `user ${user.email}: delete (--prune)`,
+          label: `user ${user.email}: delete (--prune-users)`,
         });
       }
     }
@@ -243,12 +264,18 @@ export async function planSync(api, model, { prune = false } = {}) {
   return changes;
 }
 
-export async function syncConfig(api, model, { prune = false, dryRun = false, log }) {
+export async function syncConfig(api, model, {
+  pruneUsers = false, pruneSites = false, pruneProfiles = false, dryRun = false, log,
+}) {
   log.info(`Configuration deployment: ${model.org}${dryRun ? ' (dry run)' : ''}`);
-  if (prune) {
-    log.warn('--prune removes users, sites and profiles absent from this repository.');
+  for (const [key, enabled] of [
+    ['users', pruneUsers], ['sites', pruneSites], ['profiles', pruneProfiles],
+  ]) {
+    if (enabled) {
+      log.warn(`--prune-${key} removes organisation ${key} absent from this repository.`);
+    }
   }
-  const changes = await planSync(api, model, { prune });
+  const changes = await planSync(api, model, { pruneUsers, pruneSites, pruneProfiles });
   if (!changes.length) {
     log.info('No config changes.');
     return;

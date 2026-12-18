@@ -179,13 +179,13 @@ describe('repository config deployment', () => {
     await fs.writeFile(path.join(root, 'site-config/org/users.json'), JSON.stringify(model.users));
     model = prepareConfig(await loadConfig(root), {});
     await seed(api, model);
-    assert.deepEqual(await planSync(api, model, { prune: true }), []);
+    assert.deepEqual(await planSync(api, model, { pruneUsers: true }), []);
     model.users[2].roles = ['publish'];
-    await syncConfig(api, model, { prune: true, log });
+    await syncConfig(api, model, { pruneUsers: true, log });
     assert.deepEqual(api.users[2], { id: 'u3', ...group, roles: ['publish'] });
-    assert.deepEqual(await planSync(api, model, { prune: true }), []);
+    assert.deepEqual(await planSync(api, model, { pruneUsers: true }), []);
     model.users.pop();
-    await syncConfig(api, model, { prune: true, log });
+    await syncConfig(api, model, { pruneUsers: true, log });
     assert.equal(api.users.length, 2);
   });
 
@@ -223,7 +223,7 @@ describe('repository config deployment', () => {
     model.users.push({ email: 'orgid', roles: ['author'] });
     await seed(api, prepareConfig(model, {}));
     assert.equal(api.users[2].email, 'orgid');
-    assert.deepEqual(await planSync(api, model, { prune: true }), []);
+    assert.deepEqual(await planSync(api, model, { pruneUsers: true }), []);
   });
 
   it('accepts and deploys view roles for organisation users and site access', async () => {
@@ -287,7 +287,9 @@ describe('repository config deployment', () => {
     await seed(api, model);
     addExtras(api);
     model.sites.demo.doc.title = 'Updated';
-    await syncConfig(api, model, { prune: true, log });
+    await syncConfig(api, model, {
+      pruneUsers: true, pruneSites: true, pruneProfiles: true, log,
+    });
     assert.deepEqual(writes(api).map((call) => [call.method, call.resource]), [
       ['POST', `${prefix}/sites/demo.json`],
       ['DELETE', `${prefix}/sites/extra.json`],
@@ -297,9 +299,121 @@ describe('repository config deployment', () => {
     assert.ok(api.users.some((user) => user.roles.includes('admin')));
   });
 
+  [
+    ['users', 'pruneUsers', `${prefix}/users/extra.json`],
+    ['sites', 'pruneSites', `${prefix}/sites/extra.json`],
+    ['profiles', 'pruneProfiles', `${prefix}/profiles/extra.json`],
+  ].forEach(([kind, option, resource]) => {
+    it(`prunes only ${kind} when its flag is selected`, async () => {
+      await seed(api, model);
+      addExtras(api);
+      await syncConfig(api, model, { [option]: true, log });
+      assert.deepEqual(writes(api).map((call) => [call.method, call.resource]), [
+        ['DELETE', resource],
+      ]);
+      assert.equal(api.calls.some((call) => call.resource === `${prefix}/sites.json`), kind === 'sites');
+      assert.equal(api.calls.some((call) => call.resource === `${prefix}/profiles.json`), kind === 'profiles');
+      const warning = `--prune-${kind} removes organisation ${kind} absent from this repository.`;
+      sinon.assert.calledOnceWithExactly(log.warn, warning);
+    });
+  });
+
+  it('does not require user IDs unless pruning users', async () => {
+    await seed(api, model);
+    api.users = api.users.map(({ email, roles }) => ({ email, roles }));
+    addExtras(api);
+    await syncConfig(api, model, { pruneSites: true, pruneProfiles: true, log });
+    assert.deepEqual(writes(api).map((call) => call.resource), [
+      `${prefix}/sites/extra.json`, `${prefix}/profiles/extra.json`,
+    ]);
+  });
+
+  it('deploys a site-only repo using live admins and profiles without managing them', async () => {
+    await seed(api, model);
+    addExtras(api);
+    await fs.rm(path.join(root, 'site-config/org'), { recursive: true });
+    await fs.rm(path.join(root, 'site-config/profiles'), { recursive: true });
+    const prepared = prepareConfig(await loadConfig(root), {});
+    assert.equal(prepared.users, null);
+    assert.equal(prepared.profiles, null);
+    prepared.sites.demo.doc.title = 'Site-only update';
+    await syncConfig(api, prepared, { log });
+    assert.deepEqual(writes(api).map((call) => [call.method, call.resource]), [
+      ['POST', `${prefix}/sites/demo.json`],
+    ]);
+    assert.ok(api.store.has(`${prefix}/sites/extra.json`));
+    assert.ok(api.store.has(`${prefix}/profiles/extra.json`));
+    assert.equal(api.users.length, 3);
+    assert.deepEqual(await planSync(api, prepared), []);
+  });
+
+  it('rejects pruning inventories omitted from a site-only repo before writes', async () => {
+    const partial = { ...model, users: null, profiles: null };
+    await assert.rejects(syncConfig(api, partial, {
+      pruneUsers: true, log,
+    }), /--prune-users requires/);
+    await assert.rejects(syncConfig(api, partial, {
+      pruneProfiles: true, log,
+    }), /--prune-profiles requires/);
+    assert.deepEqual(api.calls, []);
+  });
+
+  it('distinguishes omitted user files and profile directories from explicit empty inventories', async () => {
+    await seed(api, model);
+    await fs.unlink(path.join(root, 'site-config/org/users.json'));
+    const partial = prepareConfig(await loadConfig(root), {});
+    assert.equal(partial.users, null);
+    await syncConfig(api, partial, { log });
+    assert.deepEqual(writes(api), []);
+    await assert.rejects(planSync(api, partial, { pruneUsers: true }), /requires/);
+
+    await fs.rm(path.join(root, 'site-config/profiles/shared'), { recursive: true });
+    const siteFile = path.join(root, 'site-config/sites/demo/site.json');
+    const site = JSON.parse(await fs.readFile(siteFile, 'utf8'));
+    delete site.extends;
+    await fs.writeFile(siteFile, JSON.stringify(site));
+    const emptyProfiles = prepareConfig(await loadConfig(root), {});
+    assert.deepEqual(emptyProfiles.profiles, {});
+    const changes = await planSync(api, emptyProfiles, { pruneProfiles: true });
+    assert.deepEqual(changes.filter((change) => change.method === 'DELETE')
+      .map((change) => change.resource), [`${prefix}/profiles/shared.json`]);
+  });
+
+  it('preflights live admins and referenced profiles when local org config is omitted', async () => {
+    await seed(api, model);
+    const partial = { ...model, users: null, profiles: null };
+    api.users = api.users.map((user) => ({ ...user, roles: ['author'] }));
+    await assert.rejects(syncConfig(api, partial, { log }), /at least one live admin/);
+    api.users[0].roles = ['admin'];
+    api.store.delete(`${prefix}/profiles/shared.json`);
+    await assert.rejects(syncConfig(api, partial, { log }), /Missing resource/);
+    assert.deepEqual(writes(api), []);
+  });
+
+  it('rejects malformed or unreadable inherited profiles before writes', async () => {
+    await seed(api, model);
+    const partial = { ...model, users: null, profiles: null };
+    api.store.set(`${prefix}/profiles/shared.json`, []);
+    await assert.rejects(syncConfig(api, partial, { log }), /configuration object/);
+    assert.deepEqual(writes(api), []);
+  });
+
+  it('allows omitted site admins with an inherited live organisation admin', async () => {
+    await seed(api, model);
+    const partial = { ...model, users: null, profiles: null };
+    partial.sites.demo.doc.access.admin.role = { view: ['orgid'] };
+    const prepared = prepareConfig(partial, {});
+    await syncConfig(api, prepared, { log });
+    assert.deepEqual(writes(api).map((call) => call.resource), [
+      `${prefix}/sites/demo/access.json`,
+    ]);
+  });
+
   it('dry-run previews creates, updates and deletes without any mutation', async () => {
     addExtras(api);
-    await syncConfig(api, model, { dryRun: true, prune: true, log });
+    await syncConfig(api, model, {
+      dryRun: true, pruneUsers: true, pruneSites: true, pruneProfiles: true, log,
+    });
     assert.equal(writes(api).length, 0);
     const output = log.info.args.flat().join('\n');
     assert.match(output, /\[dry-run\] user .*: create/);
@@ -312,7 +426,9 @@ describe('repository config deployment', () => {
   it('does not prune or report success after a reconciliation failure', async () => {
     addExtras(api);
     api.fail = `${prefix}/profiles/shared.json`;
-    await assert.rejects(syncConfig(api, model, { prune: true, log }), /Simulated/);
+    await assert.rejects(syncConfig(api, model, {
+      pruneUsers: true, pruneSites: true, pruneProfiles: true, log,
+    }), /Simulated/);
     assert.ok(writes(api).every((call) => call.method !== 'DELETE'));
     assert.ok(!log.info.args.flat().some((line) => line.startsWith('Applied')));
   });
@@ -324,22 +440,22 @@ describe('repository config deployment', () => {
     ]) {
       api.inventories[`${prefix}/sites.json`] = data;
       // eslint-disable-next-line no-await-in-loop
-      await assert.rejects(syncConfig(api, model, { prune: true, log }));
+      await assert.rejects(syncConfig(api, model, { pruneSites: true, log }));
       assert.equal(writes(api).length, 0);
     }
   });
 
   it('rejects malformed users and profile inventories before any writes', async () => {
     api.inventories[`${prefix}/profiles.json`] = { unexpected: [] };
-    await assert.rejects(syncConfig(api, model, { prune: true, log }), /inventory/);
+    await assert.rejects(syncConfig(api, model, { pruneProfiles: true, log }), /inventory/);
     api.inventories = { [`${prefix}/users.json`]: [{ email: 'user@example.test', roles: [] }] };
-    await assert.rejects(syncConfig(api, model, { prune: true, log }), /ID/);
+    await assert.rejects(syncConfig(api, model, { pruneUsers: true, log }), /ID/);
     assert.equal(writes(api).length, 0);
   });
 
   it('preflights live document and YAML failures before any write', async () => {
     api.store.set(`${prefix}/sites/demo.json`, []);
-    await assert.rejects(syncConfig(api, model, { prune: true, log }), /configuration object/);
+    await assert.rejects(syncConfig(api, model, { pruneUsers: true, log }), /configuration object/);
     api.store.set(`${prefix}/sites/demo.json`, {});
     api.store.set(`${prefix}/sites/demo/content/query.yaml`, 'indices: [');
     await assert.rejects(syncConfig(api, model, { log }), /invalid YAML/);
@@ -398,7 +514,9 @@ describe('repository config deployment', () => {
       data: { sitemaps: { revised: {} } },
     };
     addExtras(api);
-    await assert.rejects(syncConfig(api, model, { prune: true, log }), /Simulated/);
+    await assert.rejects(syncConfig(api, model, {
+      pruneUsers: true, pruneSites: true, pruneProfiles: true, log,
+    }), /Simulated/);
     assert.ok(!writes(api).some((call) => call.resource.endsWith('/access.json')));
     assert.ok(!writes(api).some((call) => call.method === 'DELETE'));
   });
@@ -459,7 +577,7 @@ describe('repository config deployment', () => {
     await fs.unlink(path.join(root, 'site-config/sites/demo/unknown.json'));
     await fs.writeFile(path.join(root, 'site-config/profiles/shared/content/query.yaml'), 'indices: [');
     await assert.rejects(loadConfig(root), /invalid YAML/);
-    await fs.unlink(path.join(root, 'site-config/org/users.json'));
+    await fs.writeFile(path.join(root, 'site-config/org/users.json'), 'null');
     await assert.rejects(loadConfig(root), /users.json/);
   });
 
@@ -539,22 +657,30 @@ describe('config command and Admin API', () => {
     config().builder(builder);
     assert.equal(registered[0].command, 'deploy');
     const executor = {};
-    for (const name of ['withDirectory', 'withDryRun', 'withPrune']) {
+    for (const name of [
+      'withDirectory', 'withDryRun', 'withPruneUsers', 'withPruneSites', 'withPruneProfiles',
+    ]) {
       executor[name] = sinon.stub().returns(executor);
     }
     executor.run = sinon.stub().resolves();
     const cmd = deploy();
     cmd.executor = executor;
-    await cmd.handler({ dryRun: true, prune: true });
+    await cmd.handler({
+      dryRun: true, pruneUsers: true, pruneSites: false, pruneProfiles: true,
+    });
     sinon.assert.calledWithExactly(executor.withDirectory, process.cwd());
     sinon.assert.calledWithExactly(executor.withDryRun, true);
-    sinon.assert.calledWithExactly(executor.withPrune, true);
+    sinon.assert.calledWithExactly(executor.withPruneUsers, true);
+    sinon.assert.calledWithExactly(executor.withPruneSites, false);
+    sinon.assert.calledWithExactly(executor.withPruneProfiles, true);
     sinon.assert.calledOnce(executor.run);
   });
 
   it('shows help without requiring configuration or authentication', async () => {
     const { stdout } = await run(process.execPath, [cli, 'config', 'deploy', '--help']);
-    assert.match(stdout, /--prune/);
+    assert.match(stdout, /--prune-users/);
+    assert.match(stdout, /--prune-sites/);
+    assert.match(stdout, /--prune-profiles/);
     assert.match(stdout, /--dry-run/);
     assert.doesNotMatch(stdout, /--root/);
     const main = await run(process.execPath, [cli, '--help']);
@@ -562,6 +688,10 @@ describe('config command and Admin API', () => {
   });
 
   it('rejects unknown arguments and a missing config subcommand', async () => {
+    await assert.rejects(
+      run(process.execPath, [cli, 'config', 'deploy', '--prune']),
+      (error) => /Unknown argument.*prune/.test(error.stderr),
+    );
     await assert.rejects(
       run(process.execPath, [cli, 'config', 'deploy', '--root', fixture]),
       (error) => /Unknown argument.*root/.test(error.stderr),
@@ -678,11 +808,29 @@ describe('config command and Admin API', () => {
       assert.equal(writes(memory).length, 0);
       addExtras(memory);
       await run(process.execPath, [
-        cli, 'config', 'deploy', '--dry-run', '--prune',
+        cli, 'config', 'deploy', '--dry-run', '--prune-users', '--prune-sites', '--prune-profiles',
       ], { env, cwd: root });
       assert.equal(writes(memory).length, 0);
-      await run(process.execPath, [cli, 'config', 'deploy', '--prune'], { env, cwd: root });
+      await run(process.execPath, [cli, 'config', 'deploy', '--prune-users'], { env, cwd: root });
+      assert.equal(writes(memory).filter((call) => call.method === 'DELETE').length, 1);
+      assert.ok(memory.store.has(`${prefix}/sites/extra.json`));
+      assert.ok(memory.store.has(`${prefix}/profiles/extra.json`));
+      await run(process.execPath, [
+        cli, 'config', 'deploy', '--prune-sites', '--prune-profiles',
+      ], { env, cwd: root });
       assert.equal(writes(memory).filter((call) => call.method === 'DELETE').length, 3);
+      memory.calls.length = 0;
+      await fs.rm(path.join(root, 'site-config/org'), { recursive: true });
+      await fs.rm(path.join(root, 'site-config/profiles'), { recursive: true });
+      await run(process.execPath, [cli, 'config', 'deploy'], { env, cwd: root });
+      assert.equal(writes(memory).length, 0);
+      await assert.rejects(run(process.execPath, [
+        cli, 'config', 'deploy', '--prune-users',
+      ], { env, cwd: root }), /--prune-users requires/);
+      await assert.rejects(run(process.execPath, [
+        cli, 'config', 'deploy', '--prune-profiles',
+      ], { env, cwd: root }), /--prune-profiles requires/);
+      assert.equal(writes(memory).length, 0);
     } finally {
       await new Promise((resolve) => {
         server.close(resolve);

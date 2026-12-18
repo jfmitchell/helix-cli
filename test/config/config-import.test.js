@@ -116,7 +116,7 @@ describe('deployed organisation config import', function suite() {
     assert.deepEqual(model.users.find((user) => user.email === 'orgid'), {
       email: 'orgid', roles: ['view'],
     });
-    assert.deepEqual(await planSync(api, model, { prune: true }), []);
+    assert.deepEqual(await planSync(api, model, { pruneUsers: true }), []);
     assert.deepEqual(writes(api), []);
   });
 

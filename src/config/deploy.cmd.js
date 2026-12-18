@@ -19,7 +19,9 @@ export default class DeployCommand extends AbstractCommand {
   constructor(logger) {
     super(logger);
     this._dryRun = false;
-    this._prune = false;
+    this._pruneUsers = false;
+    this._pruneSites = false;
+    this._pruneProfiles = false;
   }
 
   withDryRun(dryRun) {
@@ -27,8 +29,18 @@ export default class DeployCommand extends AbstractCommand {
     return this;
   }
 
-  withPrune(prune) {
-    this._prune = prune;
+  withPruneUsers(pruneUsers) {
+    this._pruneUsers = pruneUsers;
+    return this;
+  }
+
+  withPruneSites(pruneSites) {
+    this._pruneSites = pruneSites;
+    return this;
+  }
+
+  withPruneProfiles(pruneProfiles) {
+    this._pruneProfiles = pruneProfiles;
     return this;
   }
 
@@ -43,7 +55,9 @@ export default class DeployCommand extends AbstractCommand {
     });
     await syncConfig(api, model, {
       dryRun: this._dryRun,
-      prune: this._prune,
+      pruneUsers: this._pruneUsers,
+      pruneSites: this._pruneSites,
+      pruneProfiles: this._pruneProfiles,
       log: this.log,
     });
   }

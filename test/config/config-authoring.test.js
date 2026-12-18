@@ -76,7 +76,7 @@ describe('repository config authoring', function suite() {
     assert.deepEqual(model.sites.google.doc.content.source, {
       type: 'google', url: 'https://content.example.test',
     });
-    await assert.rejects(loadConfig(root), /nonempty array/);
+    assert.equal((await loadConfig(root)).users, null);
   });
 
   it('adds IMS groups in the email field and rejects case-insensitive duplicates', async () => {
@@ -138,7 +138,6 @@ describe('repository config authoring', function suite() {
 
   [
     ['traversal', 'site', { name: '../outside' }, /invalid identifier/],
-    ['missing profile', 'site', { name: 'demo', profile: 'absent' }, /profile does not exist/],
     ['invalid profile', 'site', { name: 'demo', profile: '../outside' }, /invalid identifier/],
     ['unknown source', 'site', { name: 'demo', sourceType: 'unknown' }, /Unknown content/],
     ['sourcebus URL', 'site', { name: 'demo', sourceUrl: 'https://example.test' }, /external/],
@@ -153,6 +152,25 @@ describe('repository config authoring', function suite() {
       await assert.rejects(add(kind, options).run(), error);
       assert.equal((await readTree(root)).version, 'missing');
     });
+  });
+
+  it('adds site-only config without creating org inventories and allows live profile references', async () => {
+    await add('site', { name: 'demo', profile: 'shared' }).run();
+    assert.deepEqual([...(await readTree(root)).files.keys()], ['sites/demo/site.json']);
+    const model = await loadConfig(root);
+    assert.equal(model.users, null);
+    assert.equal(model.profiles, null);
+    assert.deepEqual(model.sites.demo.doc.extends, { profile: 'shared' });
+    sinon.assert.notCalled(log.warn);
+  });
+
+  it('rejects unknown profiles when a local profile inventory exists', async () => {
+    await add('profile', { name: 'shared' }).run();
+    const before = await readTree(root);
+    await assert.rejects(add('site', {
+      name: 'demo', profile: 'absent',
+    }).run(), /profile does not exist/);
+    assert.equal((await readTree(root)).version, before.version);
   });
 
   it('reports all missing non-terminal inputs and never grants an implicit role', async () => {

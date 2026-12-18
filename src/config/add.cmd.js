@@ -80,13 +80,15 @@ export default class AddCommand extends AbstractCommand {
     }
     this.prompts.requireInputs(missing);
     const files = new Map(previous.files);
-    const directories = new Set([...previous.directories, 'org', 'profiles', 'sites']);
+    const directories = new Set(previous.directories);
     let name;
     if (this.kind === 'user') {
       name = options.email === undefined
         ? await this.prompts.ask('User email, IMS group name (orgid/group-name), or org ID', email) : email(options.email);
       const userRoles = options.roles === undefined
         ? await this.prompts.ask(`Roles (${[...ROLES].join(', ')})`, roles) : roles(options.roles);
+      model.users ??= [];
+      directories.add('org');
       if (model.users.some((user) => user.email.toLowerCase() === name.toLowerCase())) {
         throw new Error('User already exists; add never updates existing users');
       }
@@ -99,6 +101,8 @@ export default class AddCommand extends AbstractCommand {
         ? await this.prompts.ask(`${this.kind} name`, (value) => identifier(value, 'name'))
         : identifier(options.name, 'name');
       const kind = `${this.kind}s`;
+      model[kind] ??= {};
+      directories.add(kind);
       const dir = `${kind}/${name}`;
       if (previous.directories.has(dir) || Object.hasOwn(model[kind], name)) {
         throw new Error(`${this.kind} ${name} already exists; add never overwrites`);
@@ -116,7 +120,7 @@ export default class AddCommand extends AbstractCommand {
         doc.content = { source };
         if (options.profile !== undefined) {
           const profile = identifier(options.profile, 'profile');
-          if (!Object.hasOwn(model.profiles, profile)) {
+          if (model.profiles !== null && !Object.hasOwn(model.profiles, profile)) {
             throw new Error('Referenced profile does not exist');
           }
           doc.extends = { profile };
@@ -128,13 +132,11 @@ export default class AddCommand extends AbstractCommand {
       directories.add(dir);
       files.set(`${dir}/${this.kind}.json`, { content: json(doc) });
     }
-    if (!files.has('org/users.json')) {
-      files.set('org/users.json', { content: json([]) });
-    }
     validateModel(model, true, false);
     await installTree(this.directory, previous, files, directories);
     this.log.info(`Added ${this.kind} ${name} to site-config/`);
-    if (!model.users.some((user) => user.roles.includes('admin')) || !Object.keys(model.sites).length) {
+    if ((model.users !== null && !model.users.some((user) => user.roles.includes('admin')))
+      || !Object.keys(model.sites).length) {
       this.log.warn('Before deploying, add at least one site and an organisation user with the admin role.');
     }
   }

@@ -97,7 +97,7 @@ async function resources(dir, allowed, required, load, allowMissing = false) {
     if (error.code !== 'ENOENT' || !allowMissing || error.path !== dir) {
       throw error;
     }
-    return {};
+    return null;
   }
   const result = {};
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
@@ -189,11 +189,11 @@ export function validateModel(model, checkSecrets = true, complete = true) {
     org, users, profiles, sites,
   } = model;
   identifier(org, 'Git origin owner');
-  if (!Array.isArray(users) || (complete && !users.length)) {
+  if (users !== null && (!Array.isArray(users) || (complete && !users.length))) {
     throw new Error('site-config/org/users.json: expected a nonempty array of users');
   }
   const emails = new Set();
-  for (const user of users) {
+  for (const user of users || []) {
     requireObject(user, 'org user');
     if (!isUserEmail(user.email)) {
       throw new Error('org user: invalid email or IMS group name or org ID (orgid or orgid/group-name)');
@@ -205,13 +205,13 @@ export function validateModel(model, checkSecrets = true, complete = true) {
     emails.add(email);
     validateRoles(user.roles, 'org user roles');
   }
-  if (complete && !users.some((user) => user.roles.includes('admin'))) {
+  if (complete && users !== null && !users.some((user) => user.roles.includes('admin'))) {
     throw new Error('org users: at least one admin must remain');
   }
   if (complete && !Object.keys(sites).length) {
     throw new Error('site-config/sites: no sites configured');
   }
-  for (const [name, profile] of Object.entries(profiles)) {
+  for (const [name, profile] of Object.entries(profiles || {})) {
     validateDocument(profile.doc, `profile ${name}`);
     for (const key of Object.keys(profile.doc)) {
       if (!PROFILE_KEYS.includes(key)) {
@@ -234,7 +234,7 @@ export function validateModel(model, checkSecrets = true, complete = true) {
     if (doc.extends !== undefined) {
       requireObject(doc.extends, `site ${name} extends`);
       identifier(doc.extends.profile, `site ${name} profile`);
-      if (!Object.hasOwn(profiles, doc.extends.profile)) {
+      if (profiles !== null && !Object.hasOwn(profiles, doc.extends.profile)) {
         throw new Error(`site ${name}: unknown profile`);
       }
     }
@@ -260,7 +260,7 @@ export function validateModel(model, checkSecrets = true, complete = true) {
       if (roles !== undefined) {
         requireObject(roles, `site ${name} admin roles`);
         if ((!Array.isArray(roles.admin) || !roles.admin.length)
-          && !users.some((user) => user.roles.includes('admin'))) {
+          && users !== null && !users.some((user) => user.roles.includes('admin'))) {
           throw new Error(`site ${name}: access removes every admin`);
         }
         for (const [role, members] of Object.entries(roles)) {
@@ -323,17 +323,19 @@ export async function loadConfig(root, { allowIncomplete = false } = {}) {
   try {
     orgFiles = await filesIn(path.join(configDir, 'org'));
   } catch (error) {
-    if (error.code !== 'ENOENT' || !allowIncomplete || error.path !== path.join(configDir, 'org')) {
+    if (error.code !== 'ENOENT' || error.path !== path.join(configDir, 'org')) {
       throw error;
     }
     orgFiles = [];
   }
-  if (orgFiles.some((file) => file !== 'users.json')
-    || (!allowIncomplete && !orgFiles.includes('users.json'))) {
+  if (orgFiles.some((file) => file !== 'users.json')) {
     throw new Error('site-config/org: expected only users.json');
   }
   const users = orgFiles.includes('users.json')
-    ? await readJson(path.join(configDir, 'org', 'users.json')) : [];
+    ? await readJson(path.join(configDir, 'org', 'users.json')) : null;
+  if (orgFiles.includes('users.json') && users === null) {
+    throw new Error('site-config/org/users.json: expected a nonempty array of users');
+  }
   const profiles = await resources(
     path.join(configDir, 'profiles'),
     PROFILE_FILES,
@@ -342,7 +344,7 @@ export async function loadConfig(root, { allowIncomplete = false } = {}) {
       doc: requireObject(await readJson(path.join(dir, 'profile.json')), dir),
       query: files.includes('content/query.yaml') ? await readYaml(path.join(dir, 'content/query.yaml')) : null,
     }),
-    allowIncomplete,
+    true,
   );
   const sites = await resources(path.join(configDir, 'sites'), SITE_FILES, 'site.json', async (dir, files) => {
     const doc = requireObject(await readJson(path.join(dir, 'site.json')), dir);
@@ -364,7 +366,7 @@ export async function loadConfig(root, { allowIncomplete = false } = {}) {
       sitemap: files.includes('content/sitemap.yaml') ? await readYaml(path.join(dir, 'content/sitemap.yaml')) : null,
       query: files.includes('content/query.yaml') ? await readYaml(path.join(dir, 'content/query.yaml')) : null,
     };
-  }, allowIncomplete);
+  }, allowIncomplete) || {};
   const model = {
     org, users, profiles, sites,
   };
@@ -393,7 +395,7 @@ export function prepareConfig(model, env) {
       throw new Error(`site ${name}: AEM_CI_KEY_ID must remain in access.admin.apiKeyId`);
     }
     for (const resource of [
-      site.sitemap, site.query, prepared.profiles[site.doc.extends?.profile]?.query,
+      site.sitemap, site.query, prepared.profiles?.[site.doc.extends?.profile]?.query,
     ]) {
       if (resource) {
         resource.data = parseYaml(resource.text, `site ${name} content config`);
